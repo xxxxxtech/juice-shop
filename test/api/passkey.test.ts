@@ -13,6 +13,7 @@ import { login } from './helpers/auth'
 import { isoBase64URL } from '@simplewebauthn/server/helpers'
 import { buildAssertion, buildAttestation, flipBit, loadVictimCredential, type VictimCredential } from './helpers/passkey'
 import { PasskeyModel } from '../../models/passkey'
+import { UserModel } from '../../models/user'
 import { challenges } from '../../data/datacache'
 import * as security from '../../lib/insecurity'
 
@@ -332,28 +333,18 @@ void describe('/rest/passkey/register-options', () => {
 })
 
 void describe('/rest/passkey/register-verify', () => {
-  void it('POST overwrites the victim credential and signing in with the attacker key solves passkeyCredentialOverwriteChallenge', async (t) => {
+  void it('POST returns 409 for an already registered credential ID without touching the victim credential', async () => {
     challenges.passkeyCredentialOverwriteChallenge.solved = false
-    challenges.passkeySignatureChallenge.solved = false
-    t.after(async () => { await PasskeyModel.update({ publicKey: victim.publicKeyCose }, { where: { credentialID: victim.credentialID } }) })
     const { token } = await login(app, JIM)
 
-    const { res, publicKey, privateKeyPem } = await registerPasskey(token, victim.credentialID)
+    const { res } = await registerPasskey(token, victim.credentialID)
 
-    assert.equal(res.status, 200)
-    assert.equal(res.body.verified, true)
-    const row = await PasskeyModel.findOne({ where: { credentialID: victim.credentialID } })
-    assert.equal(row?.publicKey, publicKey)
+    assert.equal(res.status, 409)
+    const rows = await PasskeyModel.findAll({ where: { credentialID: victim.credentialID } })
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].publicKey, victim.publicKeyCose)
+    assert.equal(rows[0].UserId, (await UserModel.findOne({ where: { email: VICTIM.email } }))?.id)
     assert.equal(challenges.passkeyCredentialOverwriteChallenge.solved, false)
-
-    // The stored public key now belongs to the attacker, so a genuinely signed login succeeds.
-    const { challenge, authToken } = await loginOptions()
-    const loginRes = await loginVerify({ assertion: sign({ ...victim, privateKeyPem }, challenge), authToken })
-
-    assert.equal(loginRes.status, 200)
-    assert.equal(loginRes.body.authentication.umail, VICTIM.email)
-    assert.equal(challenges.passkeyCredentialOverwriteChallenge.solved, true)
-    assert.equal(challenges.passkeySignatureChallenge.solved, false)
   })
 
   void it('POST registers a new passkey without the user-verification flag', async () => {
