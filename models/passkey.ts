@@ -38,7 +38,8 @@ const PasskeyModelInit = (sequelize: Sequelize) => {
         type: DataTypes.INTEGER
       },
       credentialID: {
-        type: DataTypes.STRING
+        type: DataTypes.STRING,
+        unique: true
       },
       publicKey: {
         type: DataTypes.STRING
