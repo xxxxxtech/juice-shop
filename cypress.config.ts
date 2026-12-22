@@ -1,6 +1,7 @@
 import { defineConfig } from 'cypress'
 import * as security from './lib/insecurity'
 import config from 'config'
+import jwt from 'jsonwebtoken'
 import type { Memory as MemoryConfig, Product as ProductConfig } from './lib/config.schema'
 import * as utils from './lib/utils'
 import { generateSync } from 'otplib'
@@ -20,6 +21,9 @@ export default defineConfig({
     supportFile: 'test/cypress/support/e2e.ts',
     setupNodeEvents (on: any) {
       on('task', {
+        SignJwtWithPublicKey ({ payload, publicKey }: { payload: object, publicKey: string }) {
+          return jwt.sign(payload, publicKey, { algorithm: 'HS256' })
+        },
         GenerateCoupon (discount: number) {
           return security.generateCoupon(discount)
         },
