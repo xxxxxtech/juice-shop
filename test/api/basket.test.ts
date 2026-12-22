@@ -18,6 +18,7 @@ import * as security from '../../lib/insecurity'
 
 let app: Express
 let authHeader: { Authorization: string, 'content-type': string }
+let basketId: number
 
 const validCoupon = security.generateCoupon(15)
 const outdatedCoupon = security.generateCoupon(20, new Date(2001, 0, 1))
@@ -28,10 +29,11 @@ before(
     const result = await createTestApp()
     app = result.app
 
-    const { token } = await login(app, {
+    const { token, bid } = await login(app, {
       email: 'jim@juice-sh.op',
       password: 'ncc-1701'
     })
+    basketId = bid
     authHeader = {
       Authorization: 'Bearer ' + token,
       'content-type': 'application/json'
@@ -46,30 +48,35 @@ void describe('/rest/basket/:id', () => {
     assert.equal(res.status, 401)
   })
 
-  void it('GET empty basket when requesting non-existing basket id', async () => {
+  void it('GET basket returns 404 when requesting non-existing basket id', async () => {
     const res = await request(app).get('/rest/basket/4711').set(authHeader)
-    assert.equal(res.status, 200)
+    assert.equal(res.status, 404)
     assert.ok(res.headers['content-type']?.includes('application/json'))
-    assert.ok(res.body.data === null || (typeof res.body.data === 'object' && Object.keys(res.body.data).length === 0))
+    assert.equal(res.body.status, 'error')
+    assert.equal(res.body.message, 'Basket not found')
+    assert.equal(res.body.data, undefined)
   })
 
-  void it('GET existing basket with contained products by id', async () => {
-    const res = await request(app).get('/rest/basket/1').set(authHeader)
+  void it('GET own existing basket with contained products by id', async () => {
+    const res = await request(app).get(`/rest/basket/${basketId}`).set(authHeader)
     assert.equal(res.status, 200)
     assert.ok(res.headers['content-type']?.includes('application/json'))
-    assert.equal(res.body.data.id, 1)
-    assert.equal(res.body.data.Products.length, 3)
+    assert.equal(res.body.data.id, basketId)
+    assert.ok(res.body.data.Products.length > 0)
   })
 
-  void it('GET basket should accept forged JWTs', async () => {
+  void it('GET basket should not return data for forged JWTs', async () => {
     const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url')
     const payload = Buffer.from(JSON.stringify({ data: { email: 'jim@juice-sh.op' }, iat: 1508639612, exp: 9999999999 })).toString('base64url')
     const unsignedToken = `${header}.${payload}.`
     const res = await request(app)
       .get('/rest/basket/1')
       .set({ Authorization: 'Bearer ' + unsignedToken, 'content-type': 'application/json' })
-    assert.equal(res.status, 200)
+    assert.equal(res.status, 404)
     assert.ok(res.headers['content-type']?.includes('application/json'))
+    assert.equal(res.body.status, 'error')
+    assert.equal(res.body.message, 'Basket not found')
+    assert.equal(res.body.data, undefined)
   })
 })
 
@@ -109,7 +116,7 @@ void describe('/api/Baskets/:id', () => {
 })
 
 void describe('/rest/basket/:id', () => {
-  void it('GET existing basket of another user', async () => {
+  void it('GET basket of another user returns 404 without basket data', async () => {
     const { token } = await login(app, {
       email: 'bjoern.kimminich@gmail.com',
       password: 'bW9jLmxpYW1nQGhjaW5pbW1pay5ucmVvamI='
@@ -117,9 +124,11 @@ void describe('/rest/basket/:id', () => {
     const res = await request(app)
       .get('/rest/basket/2')
       .set({ Authorization: 'Bearer ' + token })
-    assert.equal(res.status, 200)
+    assert.equal(res.status, 404)
     assert.ok(res.headers['content-type']?.includes('application/json'))
-    assert.equal(res.body.data.id, 2)
+    assert.equal(res.body.status, 'error')
+    assert.equal(res.body.message, 'Basket not found')
+    assert.equal(res.body.data, undefined)
   })
 })
 
@@ -130,44 +139,61 @@ void describe('/rest/basket/:id/checkout', () => {
   })
 
   void it('POST placing an order for an existing basket returns orderId', async () => {
-    const res = await request(app).post('/rest/basket/1/checkout').set(authHeader)
+    const res = await request(app).post(`/rest/basket/${basketId}/checkout`).set(authHeader)
     assert.equal(res.status, 200)
     assert.ok(res.body.orderConfirmation !== undefined)
   })
 
-  void it('POST placing an order for a non-existing basket fails', async () => {
+  void it('POST placing an order for a non-existing basket returns 404', async () => {
     const res = await request(app).post('/rest/basket/42/checkout').set(authHeader)
-    assert.equal(res.status, 500)
-    assert.ok(res.text.includes('Error: Basket with id=42 does not exist.'))
+    assert.equal(res.status, 404)
+    assert.deepEqual(res.body, { status: 'error', message: 'Basket with id=42 does not exist.' })
+  })
+
+  void it('POST placing an order for another user basket does not change its items', async () => {
+    const itemCount = await BasketItemModel.count({ where: { BasketId: 1 } })
+    assert.ok(itemCount > 0)
+
+    const res = await request(app).post('/rest/basket/1/checkout').set(authHeader)
+    const itemCountAfterCheckout = await BasketItemModel.count({ where: { BasketId: 1 } })
+
+    assert.equal(res.status, 404)
+    assert.equal(itemCountAfterCheckout, itemCount)
   })
 
   void it('POST placing an order for a basket with a negative total cost is possible', async () => {
     const itemRes = await request(app)
       .post('/api/BasketItems')
       .set(authHeader)
-      .send({ BasketId: 2, ProductId: 10, quantity: -100 })
+      .send({ BasketId: basketId, ProductId: 10, quantity: -100 })
     assert.equal(itemRes.status, 200)
 
-    const res = await request(app).post('/rest/basket/3/checkout').set(authHeader)
+    const res = await request(app).post(`/rest/basket/${basketId}/checkout`).set(authHeader)
     assert.equal(res.status, 200)
     assert.ok(res.body.orderConfirmation !== undefined)
   })
 
   void it('POST placing an order for a basket with 99% discount is possible', async () => {
+    const itemRes = await request(app)
+      .post('/api/BasketItems')
+      .set(authHeader)
+      .send({ BasketId: basketId, ProductId: 1, quantity: 1 })
+    assert.equal(itemRes.status, 200)
+
     const couponRes = await request(app)
-      .put('/rest/basket/2/coupon/' + encodeURIComponent(forgedCoupon))
+      .put(`/rest/basket/${basketId}/coupon/${encodeURIComponent(forgedCoupon)}`)
       .set(authHeader)
     assert.equal(couponRes.status, 200)
     assert.ok(couponRes.headers['content-type']?.includes('application/json'))
     assert.equal(couponRes.body.discount, 99)
 
-    const res = await request(app).post('/rest/basket/2/checkout').set(authHeader)
+    const res = await request(app).post(`/rest/basket/${basketId}/checkout`).set(authHeader)
     assert.equal(res.status, 200)
     assert.ok(res.body.orderConfirmation !== undefined)
   })
 
   void it('POST placing an order applies campaign discount and delivery method for deluxe user', async () => {
-    const { token } = await login(app, {
+    const { token, bid } = await login(app, {
       email: 'ciso@' + config.get<string>('application.domain'),
       password: 'mDLx?94T~1CfVfZMzw@sJ9f?s3L6lbMqE70FfI8^54jbNikY5fymx7c!YbJb'
     })
@@ -176,7 +202,7 @@ void describe('/rest/basket/:id/checkout', () => {
     const couponData = Buffer.from(`WMNSDY2019-${validOn}`).toString('base64')
 
     const res = await request(app)
-      .post('/rest/basket/5/checkout')
+      .post(`/rest/basket/${bid}/checkout`)
       .set(deluxeAuthHeader)
       .send({
         UserId: 16,
@@ -193,19 +219,20 @@ void describe('/rest/basket/:id/checkout', () => {
   })
 
   void it('POST placing an order charges the wallet when the balance is sufficient', async () => {
-    const { token } = await login(app, {
+    const { token, bid } = await login(app, {
       email: 'jim@' + config.get<string>('application.domain'),
       password: 'ncc-1701'
     })
     const jimAuthHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+    await WalletModel.update({ balance: 100 }, { where: { UserId: 2 } })
     const itemRes = await request(app)
       .post('/api/BasketItems')
       .set(jimAuthHeader)
-      .send({ BasketId: 2, ProductId: 1, quantity: -100 })
+      .send({ BasketId: bid, ProductId: 1, quantity: 1 })
     assert.equal(itemRes.status, 200)
 
     const res = await request(app)
-      .post('/rest/basket/2/checkout')
+      .post(`/rest/basket/${bid}/checkout`)
       .set(jimAuthHeader)
       .send({
         UserId: 2,
@@ -221,12 +248,6 @@ void describe('/rest/basket/:id/checkout', () => {
   void it('POST placing an order returns an error when the wallet balance is insufficient', async () => {
     const { token } = await login(app, { email: 'admin@' + config.get<string>('application.domain'), password: 'admin123' })
     const adminAuthHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
-    const itemRes = await request(app)
-      .post('/api/BasketItems')
-      .set(adminAuthHeader)
-      .send({ BasketId: 1, ProductId: 1, quantity: 1 })
-    assert.equal(itemRes.status, 200)
-
     const res = await request(app)
       .post('/rest/basket/1/checkout')
       .set(adminAuthHeader)
@@ -238,57 +259,57 @@ void describe('/rest/basket/:id/checkout', () => {
 
   void describe('error cases', () => {
     void it('should return 500 if QuantityModel.findOne fails during checkout', async (t) => {
-      const { token } = await login(app, { email: 'bjoern.kimminich@gmail.com', password: 'bW9jLmxpYW1nQGhjaW5pbW1pay5ucmVvamI=' })
+      const { token, bid } = await login(app, { email: 'bjoern.kimminich@gmail.com', password: 'bW9jLmxpYW1nQGhjaW5pbW1pay5ucmVvamI=' })
       const authHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
-      await request(app).post('/api/BasketItems').set(authHeader).send({ BasketId: 4, ProductId: 1, quantity: 1 })
+      await request(app).post('/api/BasketItems').set(authHeader).send({ BasketId: bid, ProductId: 1, quantity: 1 })
 
       t.mock.method(QuantityModel, 'findOne', () => { throw new Error('Quantity error') })
-      const res = await request(app).post('/rest/basket/4/checkout').set(authHeader)
+      const res = await request(app).post(`/rest/basket/${bid}/checkout`).set(authHeader)
       assert.equal(res.status, 500)
       assert.match(res.text, /Quantity error/)
     })
 
     void it('should return 500 if WalletModel.findOne fails during checkout', async (t) => {
-      const { token } = await login(app, { email: 'admin@' + config.get<string>('application.domain'), password: 'admin123' })
+      const { token, bid } = await login(app, { email: 'admin@' + config.get<string>('application.domain'), password: 'admin123' })
       const adminAuthHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
-      await request(app).post('/api/BasketItems').set(adminAuthHeader).send({ BasketId: 1, ProductId: 1, quantity: 1 })
+      await request(app).post('/api/BasketItems').set(adminAuthHeader).send({ BasketId: bid, ProductId: 1, quantity: 1 })
       t.mock.method(WalletModel, 'findOne', () => { throw new Error('Wallet error') })
 
-      const res = await request(app).post('/rest/basket/1/checkout').set(adminAuthHeader).send({ orderDetails: { paymentId: 'wallet' }, UserId: 1 })
+      const res = await request(app).post(`/rest/basket/${bid}/checkout`).set(adminAuthHeader).send({ orderDetails: { paymentId: 'wallet' }, UserId: 1 })
       assert.equal(res.status, 500)
       assert.match(res.text, /Wallet error/)
     })
 
     void it('should return 500 if ordersCollection.insert fails during checkout', async (t) => {
-      const { token } = await login(app, { email: 'admin@' + config.get<string>('application.domain'), password: 'admin123' })
+      const { token, bid } = await login(app, { email: 'admin@' + config.get<string>('application.domain'), password: 'admin123' })
       const authHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
-      await request(app).post('/api/BasketItems').set(authHeader).send({ BasketId: 1, ProductId: 1, quantity: 1 })
+      await request(app).post('/api/BasketItems').set(authHeader).send({ BasketId: bid, ProductId: 1, quantity: 1 })
 
       t.mock.method(db.ordersCollection, 'insert', async () => { throw new Error('Insert error') })
-      const res = await request(app).post('/rest/basket/1/checkout').set(authHeader)
+      const res = await request(app).post(`/rest/basket/${bid}/checkout`).set(authHeader)
       assert.equal(res.status, 500)
       assert.match(res.text, /Insert error/)
     })
 
     void it('should return 500 if basket item cleanup fails after checkout', async (t) => {
-      const { token } = await login(app, { email: 'admin@' + config.get<string>('application.domain'), password: 'admin123' })
+      const { token, bid } = await login(app, { email: 'admin@' + config.get<string>('application.domain'), password: 'admin123' })
       const authHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
-      await request(app).post('/api/BasketItems').set(authHeader).send({ BasketId: 5, ProductId: 1, quantity: 1 })
+      await request(app).post('/api/BasketItems').set(authHeader).send({ BasketId: bid, ProductId: 1, quantity: 1 })
 
       t.mock.method(BasketItemModel, 'destroy', () => { throw new Error('Destroy error') })
-      const res = await request(app).post('/rest/basket/5/checkout').set(authHeader)
+      const res = await request(app).post(`/rest/basket/${bid}/checkout`).set(authHeader)
 
       assert.equal(res.status, 500)
       assert.match(res.text, /Destroy error/)
     })
 
     void it('should return 500 if wallet bonus increment fails during checkout', async (t) => {
-      const { token } = await login(app, { email: 'admin@' + config.get<string>('application.domain'), password: 'admin123' })
+      const { token, bid } = await login(app, { email: 'admin@' + config.get<string>('application.domain'), password: 'admin123' })
       const authHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
       t.mock.method(WalletModel, 'increment', () => { throw new Error('Wallet increment error') })
 
       const res = await request(app)
-        .post('/rest/basket/1/checkout')
+        .post(`/rest/basket/${bid}/checkout`)
         .set(authHeader)
         .send({ UserId: 1, orderDetails: { paymentId: 'card' } })
 
