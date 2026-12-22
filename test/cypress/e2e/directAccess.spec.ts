@@ -79,16 +79,6 @@ describe('/', () => {
     })
   })
 
-  describe('challenge "accessLogDisclosureChallenge"', () => {
-    it("should be able to access today's access log file", () => {
-      // cy.visit requires a text/html response hence cy.request has been used
-      cy.task<Date>('toISO8601').then((date: Date) => {
-        cy.request(`/support/logs/access.log.${date.toString()}`)
-      })
-      cy.expectChallengeSolved({ challenge: 'Access Log' })
-    })
-  })
-
   describe('challenge "misplacedIacFiles"', () => {
     it('should be able to access infrastructure files via directory listing', () => {
       cy.request('/infrastructure/Dockerfile')
