@@ -7,11 +7,34 @@
 import z85 from 'z85'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import jwt from 'jsonwebtoken'
 import * as security from '../../lib/insecurity'
 import type { UserModel } from '@juice-shop/models/user'
 import type { Request } from 'express'
 
 void describe('insecurity', () => {
+  void describe('verify', () => {
+    void it('returns true for a token signed with security.authorize', () => {
+      const token = security.authorize({ data: { id: 1 } })
+      assert.equal(security.verify(token), true)
+    })
+
+    void it('returns false for an unsigned token', () => {
+      const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url')
+      const payload = Buffer.from(JSON.stringify({ data: { id: 1 } })).toString('base64url')
+      assert.equal(security.verify(`${header}.${payload}.`), false)
+    })
+
+    void it('returns false for a token HMAC-signed with the public RSA key', () => {
+      const token = jwt.sign({ data: { id: 1 } }, security.publicKey, { algorithm: 'HS256' })
+      assert.equal(security.verify(token), false)
+    })
+
+    void it('returns false for an empty string', () => {
+      assert.equal(security.verify(''), false)
+    })
+  })
+
   void describe('cutOffPoisonNullByte', () => {
     void it('returns string unchanged if it contains no null byte', () => {
       assert.equal(security.cutOffPoisonNullByte('file.exe.pdf'), 'file.exe.pdf')
