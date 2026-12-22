@@ -8,22 +8,40 @@ import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
 import path from 'node:path'
+import fs from 'node:fs'
+import config from 'config'
 import { challenges } from '../../data/datacache'
 import * as utils from '../../lib/utils'
 import { createTestApp } from './helpers/setup'
+import { login } from './helpers/auth'
 
 let app: Express
+let token: string
 
 before(async () => {
   const result = await createTestApp()
   app = result.app
+  const authentication = await login(app, {
+    email: `admin@${config.get<string>('application.domain')}`,
+    password: 'admin123'
+  })
+  token = authentication.token
 }, { timeout: 60000 })
 
 void describe('/file-upload', () => {
+  void it('POST without auth returns 401', async () => {
+    const file = path.resolve(__dirname, '../files/validSizeAndTypeForClient.pdf')
+    const res = await request(app)
+      .post('/file-upload')
+      .attach('file', file)
+    assert.equal(res.status, 401)
+  })
+
   void it('POST file valid PDF for client and API', async () => {
     const file = path.resolve(__dirname, '../files/validSizeAndTypeForClient.pdf')
     const res = await request(app)
       .post('/file-upload')
+      .set('Authorization', `Bearer ${token}`)
       .attach('file', file)
     assert.equal(res.status, 204)
   })
@@ -32,6 +50,7 @@ void describe('/file-upload', () => {
     const file = path.resolve(__dirname, '../files/invalidSizeForClient.pdf')
     const res = await request(app)
       .post('/file-upload')
+      .set('Authorization', `Bearer ${token}`)
       .attach('file', file)
     assert.equal(res.status, 204)
   })
@@ -40,6 +59,7 @@ void describe('/file-upload', () => {
     const file = path.resolve(__dirname, '../files/invalidTypeForClient.exe')
     const res = await request(app)
       .post('/file-upload')
+      .set('Authorization', `Bearer ${token}`)
       .attach('file', file)
     assert.equal(res.status, 204)
   })
@@ -48,6 +68,7 @@ void describe('/file-upload', () => {
     const file = path.resolve(__dirname, '../files/deprecatedTypeForServer.xml')
     const res = await request(app)
       .post('/file-upload')
+      .set('Authorization', `Bearer ${token}`)
       .attach('file', file)
     assert.equal(res.status, 410)
   })
@@ -56,6 +77,7 @@ void describe('/file-upload', () => {
     const file = path.resolve(__dirname, '../files/maxSizeForServer.xml')
     const res = await request(app)
       .post('/file-upload')
+      .set('Authorization', `Bearer ${token}`)
       .attach('file', file)
     assert.equal(res.status, 410)
   })
@@ -65,6 +87,7 @@ void describe('/file-upload', () => {
       const file = path.resolve(__dirname, '../files/xxeForWindows.xml')
       const res = await request(app)
         .post('/file-upload')
+        .set('Authorization', `Bearer ${token}`)
         .attach('file', file)
       assert.equal(res.status, 410)
     })
@@ -73,6 +96,7 @@ void describe('/file-upload', () => {
       const file = path.resolve(__dirname, '../files/xxeForLinux.xml')
       const res = await request(app)
         .post('/file-upload')
+        .set('Authorization', `Bearer ${token}`)
         .attach('file', file)
       assert.equal(res.status, 410)
     })
@@ -81,6 +105,7 @@ void describe('/file-upload', () => {
       const file = path.resolve(__dirname, '../files/xxeBillionLaughs.xml')
       const res = await request(app)
         .post('/file-upload')
+        .set('Authorization', `Bearer ${token}`)
         .attach('file', file)
       assert.equal(res.status, 410)
       assert.ok(res.text.includes('Maximum entity amplification factor exceeded'))
@@ -90,6 +115,7 @@ void describe('/file-upload', () => {
       const file = path.resolve(__dirname, '../files/xxeQuadraticBlowup.xml')
       const res = await request(app)
         .post('/file-upload')
+        .set('Authorization', `Bearer ${token}`)
         .attach('file', file)
       assert.ok(res.status >= 410)
     })
@@ -98,6 +124,7 @@ void describe('/file-upload', () => {
       const file = path.resolve(__dirname, '../files/xxeDevRandom.xml')
       const res = await request(app)
         .post('/file-upload')
+        .set('Authorization', `Bearer ${token}`)
         .attach('file', file)
       assert.ok(res.status >= 410)
     })
@@ -108,6 +135,7 @@ void describe('/file-upload', () => {
       const file = path.resolve(__dirname, '../files/yamlBomb.yml')
       const res = await request(app)
         .post('/file-upload')
+        .set('Authorization', `Bearer ${token}`)
         .attach('file', file)
       assert.ok(res.status >= 410)
     })
@@ -117,22 +145,28 @@ void describe('/file-upload', () => {
     const file = path.resolve(__dirname, '../files/invalidSizeForServer.pdf')
     const res = await request(app)
       .post('/file-upload')
+      .set('Authorization', `Bearer ${token}`)
       .attach('file', file)
     assert.equal(res.status, 500)
   })
 
   void it('POST zip file with directory traversal payload', async () => {
     const file = path.resolve(__dirname, '../files/arbitraryFileWrite.zip')
+    const legalFile = path.resolve('ftp/legal.md')
+    const originalContent = await fs.promises.readFile(legalFile)
     const res = await request(app)
       .post('/file-upload')
+      .set('Authorization', `Bearer ${token}`)
       .attach('file', file)
-    assert.equal(res.status, 204)
+    assert.equal(res.status, utils.isChallengeEnabled(challenges.fileWriteChallenge) ? 400 : 204)
+    assert.deepEqual(await fs.promises.readFile(legalFile), originalContent)
   })
 
   void it('POST zip file with password protection', async () => {
     const file = path.resolve(__dirname, '../files/passwordProtected.zip')
     const res = await request(app)
       .post('/file-upload')
+      .set('Authorization', `Bearer ${token}`)
       .attach('file', file)
     assert.equal(res.status, 500)
   })
@@ -141,6 +175,7 @@ void describe('/file-upload', () => {
     const file = path.resolve(__dirname, '../files/validSizeAndTypeForClient.pdf')
     const res = await request(app)
       .post('/file-upload')
+      .set('Authorization', `Bearer ${token}`)
       .set('Content-Length', '42')
       .attach('file', file)
     assert.equal(res.status, 500)

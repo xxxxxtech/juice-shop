@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import vm from 'node:vm'
 import path from 'node:path'
+import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import yaml from 'js-yaml'
 import unzipper from 'unzipper'
@@ -15,6 +16,12 @@ import * as challengeUtils from '../lib/challengeUtils'
 import { challenges } from '../data/datacache'
 import * as utils from '../lib/utils'
 import { parseXmlString } from '../lib/xml'
+
+const complaintsDir = path.resolve('uploads/complaints')
+const maxZipEntries = 100
+const maxZipExtractedBytes = 10 * 1024 * 1024
+
+class ZipValidationError extends Error {}
 
 function ensureFileIsPassed ({ file }: Request, res: Response, next: NextFunction) {
   if (file != null) {
@@ -26,13 +33,40 @@ function ensureFileIsPassed ({ file }: Request, res: Response, next: NextFunctio
 
 async function extractZipBuffer (buffer: Buffer) {
   const directory = await unzipper.Open.buffer(buffer)
-  for (const entry of directory.files) {
-    const fileName = entry.path
-    const absolutePath = path.resolve('uploads/complaints/' + fileName)
-    challengeUtils.solveIf(challenges.fileWriteChallenge, () => { return absolutePath === path.resolve('ftp/legal.md') })
-    if (absolutePath.includes(path.resolve('.'))) {
-      await pipeline(entry.stream(), fs.createWriteStream('uploads/complaints/' + fileName))
+  const entries = directory.files.filter(entry => entry.type !== 'Directory')
+  challengeUtils.solveIf(challenges.fileWriteChallenge, () => entries.some(entry => path.resolve(complaintsDir, entry.path) === path.resolve('ftp/legal.md')))
+  if (entries.length > maxZipEntries) {
+    throw new ZipValidationError('Zip file contains too many entries')
+  }
+  if (entries.reduce((total, entry) => total + entry.uncompressedSize, 0) > maxZipExtractedBytes) {
+    throw new ZipValidationError('Zip file exceeds the maximum extracted size')
+  }
+
+  const validatedEntries = entries.map(entry => {
+    if (entry.path.includes('\0')) {
+      throw new ZipValidationError('Zip file contains an invalid entry path')
     }
+    const target = path.resolve(complaintsDir, entry.path)
+    if (!target.startsWith(complaintsDir + path.sep)) {
+      throw new ZipValidationError('Zip file contains entries outside the upload directory')
+    }
+    return { entry, target }
+  })
+
+  let totalExtractedBytes = 0
+  for (const { entry, target } of validatedEntries) {
+    await fs.promises.mkdir(path.dirname(target), { recursive: true })
+    const limiter = new Transform({
+      transform (chunk, _encoding, callback) {
+        totalExtractedBytes += Buffer.byteLength(chunk)
+        if (totalExtractedBytes > maxZipExtractedBytes) {
+          callback(new ZipValidationError('Zip file exceeds the maximum extracted size'))
+        } else {
+          callback(null, chunk)
+        }
+      }
+    })
+    await pipeline(entry.stream(), limiter, fs.createWriteStream(target))
   }
 }
 
@@ -45,6 +79,10 @@ async function handleZipFileUpload ({ file }: Request, res: Response, next: Next
     try {
       await extractZipBuffer(file.buffer)
     } catch (err) {
+      if (err instanceof ZipValidationError) {
+        res.status(400).json({ error: err.message })
+        return
+      }
       next(err)
       return
     }

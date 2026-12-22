@@ -14,12 +14,19 @@ import config from 'config'
 import { createTestApp } from './helpers/setup'
 import * as metricsRoute from '../../routes/metrics'
 import { challenges } from '../../data/datacache'
+import { login } from './helpers/auth'
 
 let app: Express
+let token: string
 
 before(async () => {
   const result = await createTestApp()
   app = result.app
+  const authentication = await login(app, {
+    email: `admin@${config.get<string>('application.domain')}`,
+    password: 'admin123'
+  })
+  token = authentication.token
 
   // createTestApp calls Prometheus.register.clear() before configureApp, so custom metrics
   // are gone. Re-register them and wire up the /metrics route on the test app.
@@ -129,6 +136,7 @@ void describe('/metrics', () => {
 
       await request(app)
         .post('/file-upload')
+        .set('Authorization', `Bearer ${token}`)
         .attach('file', fs.readFileSync(file), 'validSizeAndTypeForClient.pdf')
         .expect(204)
 
@@ -142,6 +150,7 @@ void describe('/metrics', () => {
       // sends a 410 response, which causes the onFinished callback to count it as an error.
       await request(app)
         .post('/file-upload')
+        .set('Authorization', `Bearer ${token}`)
         .attach('file', Buffer.from('<?xml version="1.0"?><root/>'), { filename: 'test.xml', contentType: 'application/xml' })
         .expect(410)
 
