@@ -215,10 +215,11 @@ describe('SearchResultComponent', () => {
         expect(component.dataSource.filter).toEqual('product search')
     })
 
-    it('should pass the search query as trusted HTML', () => {
-        activatedRoute.setQueryParameter('<script>scripttag</script>')
+    it('should keep the trimmed search query as plain text', () => {
+        activatedRoute.setQueryParameter('  <script>scripttag</script>  ')
         component.filterTable()
-        expect(sanitizer.bypassSecurityTrustHtml).toHaveBeenCalledWith('<script>scripttag</script>')
+        expect(component.searchValue).toBe('<script>scripttag</script>')
+        expect(sanitizer.bypassSecurityTrustHtml).not.toHaveBeenCalledWith('<script>scripttag</script>')
     })
 
     describe('template rendering', () => {
@@ -236,6 +237,16 @@ describe('SearchResultComponent', () => {
             fixture.detectChanges()
             const searchValueEl = (fixture.nativeElement as HTMLElement).querySelector('#searchValue')
             expect(searchValueEl).toBeTruthy()
+        })
+
+        it('should render an HTML-looking search query as text', () => {
+            const query = '<img src=x onerror=alert(1)>'
+            activatedRoute.setQueryParameter(query)
+            component.filterTable()
+            fixture.detectChanges()
+            const searchValueEl = (fixture.nativeElement as HTMLElement).querySelector('#searchValue')
+            expect(searchValueEl?.textContent).toBe(query)
+            expect(searchValueEl?.querySelector('img')).toBeNull()
         })
 
         it('should render the empty state card with no-result image and texts when emptyState is true', () => {
