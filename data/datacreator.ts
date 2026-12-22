@@ -30,6 +30,7 @@ import config from 'config'
 import * as utils from '../lib/utils'
 import type { StaticUser, StaticUserAddress, StaticUserCard, StaticUserPasskey } from './staticData'
 import { loadStaticChallengeData, loadStaticDeliveryData, loadStaticUserData, loadStaticSecurityQuestionsData } from './staticData'
+import { resolveSeedCredentials } from './staticUserCredentials'
 import type { CreationAttributes } from 'sequelize'
 import { ordersCollection, reviewsCollection } from './mongodb'
 import { AllHtmlEntities as Entities } from 'html-entities'
@@ -184,28 +185,37 @@ async function createChallenges () {
 
 async function createUsers () {
   const users = await loadStaticUserData()
+  const useStaticCredentials = config.get<boolean>('application.seedStaticUserCredentials')
+  const adminPassword = process.env.JUICE_SHOP_ADMIN_PASSWORD
+
+  if (!useStaticCredentials && !adminPassword) {
+    logger.warn('Admin account received a random password. Set JUICE_SHOP_ADMIN_PASSWORD to configure it.')
+  }
 
   await Promise.all(
-    users.map(async ({ username, email, password, customDomain, key, role, deletedFlag, profileImage, securityQuestion, feedback, address, card, totpSecret, passkeys, lastLoginIp = '' }) => {
+    users.map(async (staticUser) => {
+      const { username, email, customDomain, key, role, deletedFlag, profileImage, securityQuestion, feedback, address, card, lastLoginIp = '' } = staticUser
+      const credentials = resolveSeedCredentials(staticUser, { useStaticCredentials, adminPassword })
+
       try {
         const completeEmail = customDomain ? email : `${email}@${config.get<string>('application.domain')}`
         const user = await UserModel.create({
           username,
           email: completeEmail,
-          password,
+          password: credentials.password,
           role,
           deluxeToken: role === security.roles.deluxe ? security.deluxeToken(completeEmail) : '',
           profileImage: `assets/public/images/uploads/${profileImage ?? (role === security.roles.admin ? 'defaultAdmin.png' : 'default.svg')}`,
-          totpSecret,
+          totpSecret: credentials.totpSecret,
           lastLoginIp
         })
         datacache.users[key] = user
-        if (securityQuestion != null) await createSecurityAnswer(user.id, securityQuestion.id, securityQuestion.answer)
+        if (securityQuestion != null && credentials.securityAnswer != null) await createSecurityAnswer(user.id, securityQuestion.id, credentials.securityAnswer)
         if (feedback != null) await createFeedback(user.id, feedback.comment, feedback.rating, user.email)
         if (deletedFlag) await deleteUser(user.id)
         if (address != null) await createAddresses(user.id, address)
         if (card != null) await createCards(user.id, card)
-        if (passkeys != null) await createPasskeys(user.id, passkeys)
+        if (credentials.passkeys != null) await createPasskeys(user.id, credentials.passkeys)
       } catch (err) {
         logger.error(`Could not insert User ${key}: ${utils.getErrorMessage(err)}`)
       }
@@ -705,7 +715,7 @@ async function createSecurityQuestions () {
 
 async function createSecurityAnswer (UserId: number, SecurityQuestionId: number, answer: string) {
   return await SecurityAnswerModel.create({ SecurityQuestionId, UserId, answer }).catch((err: unknown) => {
-    logger.error(`Could not insert SecurityAnswer ${answer} mapped to UserId ${UserId}: ${utils.getErrorMessage(err)}`)
+    logger.error(`Could not insert SecurityAnswer mapped to UserId ${UserId}: ${utils.getErrorMessage(err)}`)
   })
 }
 

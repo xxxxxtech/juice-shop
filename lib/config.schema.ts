@@ -88,6 +88,7 @@ export const ApplicationSchema = z.object({
   showGitHubLinks: z.boolean(),
   localBackupEnabled: z.boolean(),
   numberOfRandomFakeUsers: z.number(),
+  seedStaticUserCredentials: z.boolean(),
   altcoinName: z.string(),
   privacyContactEmail: z.string(),
   customMetricsPrefix: z.string(),
