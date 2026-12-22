@@ -12,6 +12,7 @@ application:
   showGitHubLinks: true
   localBackupEnabled: true
   numberOfRandomFakeUsers: 0
+  seedStaticUserCredentials: false # true seeds the publicly known passwords, TOTP secrets, security answers and passkeys from data/static/users.yml (testing only)
   altcoinName: Juicycoin
   privacyContactEmail: donotreply@owasp-juice.shop
   customMetricsPrefix: juiceshop
