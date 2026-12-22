@@ -12,9 +12,6 @@ import {
   type CreationOptional,
   type Sequelize
 } from 'sequelize'
-import * as challengeUtils from '../lib/challengeUtils'
-import * as utils from '../lib/utils'
-import { challenges } from '../data/datacache'
 import * as security from '../lib/insecurity'
 
 class User extends Model<
@@ -45,26 +42,22 @@ const UserModelInit = (sequelize: Sequelize) => { // vuln-code-snippet start wea
         type: DataTypes.STRING,
         defaultValue: '',
         set (username: string) {
-          if (utils.isChallengeEnabled(challenges.persistedXssUserChallenge)) {
-            username = security.sanitizeLegacy(username)
-          } else {
-            username = security.sanitizeSecure(username)
-          }
-          this.setDataValue('username', username)
+          this.setDataValue('username', security.sanitizeSecure(username))
         }
       },
       email: {
         type: DataTypes.STRING,
         unique: true,
-        set (email: string) {
-          if (utils.isChallengeEnabled(challenges.persistedXssUserChallenge)) {
-            challengeUtils.solveIf(challenges.persistedXssUserChallenge, () => {
-              return email?.includes('<iframe src="javascript:alert(`xss`)">') ?? false
-            })
-          } else {
-            email = security.sanitizeSecure(email)
+        validate: {
+          isValidEmail (email: string) {
+            const trimmed = email?.trim() ?? ''
+            if (trimmed !== '' && trimmed !== 'demo' && !/^[^\s@<>"'`]+@[^\s@<>"'`]+$/.test(trimmed)) {
+              throw new Error('Invalid email address')
+            }
           }
-          this.setDataValue('email', email)
+        },
+        set (email: string) {
+          this.setDataValue('email', security.sanitizeSecure(email))
         }
       }, // vuln-code-snippet hide-end
       password: {

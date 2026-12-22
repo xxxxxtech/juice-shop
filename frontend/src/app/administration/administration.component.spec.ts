@@ -91,6 +91,18 @@ describe('AdministrationComponent', () => {
         expect(component.userDataSource.data[1].email.toString()).toContain('User2')
     })
 
+    it('should render user emails as text', () => {
+        const email = '<iframe src="javascript:alert(1)">'
+        userService.find.mockReturnValue(of([{ email, lastLoginTime: 0 }]))
+        component.findAllUsers()
+        fixture.detectChanges()
+
+        expect(component.userDataSource.data[0].email).toBe(email)
+        const emailCell = fixture.nativeElement.querySelector('.user-table mat-cell.mat-column-email')
+        expect(emailCell.textContent).toContain(email)
+        expect(emailCell.querySelector('iframe')).toBeNull()
+    })
+
     it('should give an error if UserService fails to find all users', () => {
         vi.spyOn(console, 'log').mockImplementation(() => {})
         userService.find.mockReturnValue(throwError('Error'))
