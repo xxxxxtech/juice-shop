@@ -19,7 +19,7 @@ export function resetPassword () {
     const answer = body.answer
     const newPassword = body.new
     const repeatPassword = body.repeat
-    if (!email || !answer) {
+    if (typeof email !== 'string' || typeof answer !== 'string' || !email || !answer) {
       next(new Error('Blocked illegal activity by ' + connection.remoteAddress))
       return
     }
@@ -43,7 +43,7 @@ export function resetPassword () {
         if (user) {
           const updatedUser = await user.update({ password: newPassword })
           verifySecurityAnswerChallenges(updatedUser, answer)
-          res.json({ user: updatedUser })
+          res.json({ status: 'success' })
         }
       } else {
         res.status(401).send(res.__('Wrong answer to security question.'))

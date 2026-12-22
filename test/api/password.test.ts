@@ -116,6 +116,8 @@ void describe('/rest/user/reset-password', () => {
       })
 
     assert.equal(res.status, 200)
+    assert.equal(res.body.status, 'success')
+    assert.equal(res.body.user, undefined)
   })
 
   void it('POST password reset for Bender with correct answer to his security question', async () => {
@@ -189,9 +191,42 @@ void describe('/rest/user/reset-password', () => {
     assert.ok(res.text.includes('Wrong answer to security question.'))
   })
 
+  void it('POST password reset is rate limited per account despite X-Forwarded-For', async () => {
+    for (let i = 1; i <= 11; i++) {
+      const res = await request(app)
+        .post('/rest/user/reset-password')
+        .set({ 'content-type': 'application/json', 'X-Forwarded-For': `192.0.2.${i}` })
+        .send({
+          email: 'amy@' + config.get<string>('application.domain'),
+          answer: 'wrong answer',
+          new: 'password',
+          repeat: 'password'
+        })
+
+      assert.equal(res.status, i <= 10 ? 401 : 429)
+    }
+  })
+
   void it('POST password reset without any data is blocked', async () => {
     const res = await request(app)
       .post('/rest/user/reset-password')
+
+    assert.equal(res.status, 500)
+    assert.ok(res.headers['content-type']?.includes('text/html'))
+    assert.ok(res.text.includes('<h1>' + config.get<string>('application.name') + ' (Express'))
+    assert.ok(res.text.includes('Error: Blocked illegal activity'))
+  })
+
+  void it('POST password reset with an array email is blocked', async () => {
+    const res = await request(app)
+      .post('/rest/user/reset-password')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        email: ['jim@' + config.get<string>('application.domain')],
+        answer: 'Samuel',
+        new: 'abcdef',
+        repeat: 'abcdef'
+      })
 
     assert.equal(res.status, 500)
     assert.ok(res.headers['content-type']?.includes('text/html'))
