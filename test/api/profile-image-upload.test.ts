@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { describe, it, before, after } from 'node:test'
+import { describe, it, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
@@ -154,6 +154,7 @@ void describe('/profile/image/url (with local mock server)', () => {
   let mockPort: number
   let token: string
   let userId: number
+  let mockRequestCount = 0
 
   before(async () => {
     const { token: userToken } = await login(app, {
@@ -166,20 +167,20 @@ void describe('/profile/image/url (with local mock server)', () => {
     const imageBuffer = fs.readFileSync(path.resolve(__dirname, '../files/validProfileImage.jpg'))
 
     mockServer = http.createServer((req, res) => {
-      if (req.url?.includes('non-ok')) {
-        res.statusCode = 404
-        res.end()
-      } else if (req.url?.includes('no-body')) {
-        res.statusCode = 204
-        res.end()
-      } else {
-        res.statusCode = 200
-        res.setHeader('Content-Type', 'image/jpeg')
-        res.end(imageBuffer)
-      }
+      mockRequestCount++
+      res.statusCode = 200
+      res.setHeader('Content-Type', 'image/jpeg')
+      res.end(imageBuffer)
     })
     await new Promise<void>((resolve) => { mockServer.listen(0, resolve) })
     mockPort = (mockServer.address() as AddressInfo).port
+  })
+
+  beforeEach(() => {
+    mockRequestCount = 0
+    for (const ext of ['jpg', 'png', 'gif']) {
+      fs.rmSync(`frontend/dist/frontend/assets/public/images/uploads/${userId}.${ext}`, { force: true })
+    }
   })
 
   after(async () => {
@@ -188,60 +189,41 @@ void describe('/profile/image/url (with local mock server)', () => {
     })
   })
 
-  void it('POST with non-OK response falls back to storing URL as profile image', async () => {
+  async function assertRejectedUrl (imageUrl: string) {
     const res = await request(app)
       .post('/profile/image/url')
       .set('Cookie', `token=${token}`)
-      .field('imageUrl', `http://localhost:${mockPort}/non-ok.jpg`)
+      .field('imageUrl', imageUrl)
       .redirects(0)
 
     assert.equal(res.status, 302)
+    for (const ext of ['jpg', 'png', 'gif']) {
+      assert.equal(fs.existsSync(`frontend/dist/frontend/assets/public/images/uploads/${userId}.${ext}`), false)
+    }
+    assert.equal(mockRequestCount, 0)
+  }
+
+  void it('rejects HTTP profile image URLs without connecting', async () => {
+    await assertRejectedUrl(`http://localhost:${mockPort}/photo.jpg`)
   })
 
-  void it('POST with empty-body response (204) falls back to storing URL as profile image', async () => {
-    const res = await request(app)
-      .post('/profile/image/url')
-      .set('Cookie', `token=${token}`)
-      .field('imageUrl', `http://localhost:${mockPort}/no-body.jpg`)
-      .redirects(0)
-
-    assert.equal(res.status, 302)
+  void it('rejects loopback IPv4 profile image URLs without connecting', async () => {
+    await assertRejectedUrl(`https://127.0.0.1:${mockPort}/photo.jpg`)
   })
 
-  void it('POST with valid response writes file and redirects to profile', async () => {
-    const res = await request(app)
-      .post('/profile/image/url')
-      .set('Cookie', `token=${token}`)
-      .field('imageUrl', `http://localhost:${mockPort}/photo.jpg`)
-      .redirects(0)
-
-    assert.equal(res.status, 302)
-    assert.ok(res.headers.location?.endsWith('/profile'))
+  void it('rejects cloud metadata profile image URLs without connecting', async () => {
+    await assertRejectedUrl('https://169.254.169.254/latest/meta-data/')
   })
 
-  void it('POST with PNG URL extension saves file using PNG extension', async () => {
-    await request(app)
-      .post('/profile/image/url')
-      .set('Cookie', `token=${token}`)
-      .field('imageUrl', `http://localhost:${mockPort}/photo.png`)
-      .redirects(0)
-
-    assert.ok(
-      fs.existsSync(`frontend/dist/frontend/assets/public/images/uploads/${userId}.png`),
-      `Expected file frontend/dist/frontend/assets/public/images/uploads/${userId}.png to exist`
-    )
+  void it('rejects loopback IPv6 profile image URLs without connecting', async () => {
+    await assertRejectedUrl(`https://[::1]:${mockPort}/x.png`)
   })
 
-  void it('POST with unrecognised URL extension defaults to JPG extension', async () => {
-    await request(app)
-      .post('/profile/image/url')
-      .set('Cookie', `token=${token}`)
-      .field('imageUrl', `http://localhost:${mockPort}/photo.bmp`)
-      .redirects(0)
+  void it('rejects IPv4-mapped loopback profile image URLs without connecting', async () => {
+    await assertRejectedUrl(`https://[::ffff:127.0.0.1]:${mockPort}/x.png`)
+  })
 
-    assert.ok(
-      fs.existsSync(`frontend/dist/frontend/assets/public/images/uploads/${userId}.jpg`),
-      `Expected file frontend/dist/frontend/assets/public/images/uploads/${userId}.jpg to exist`
-    )
+  void it('rejects hostnames resolving to loopback without connecting', async () => {
+    await assertRejectedUrl(`https://localhost:${mockPort}/photo.jpg`)
   })
 })
