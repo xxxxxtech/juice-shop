@@ -53,21 +53,21 @@ describe('/rest/products/reviews', () => {
       cy.login({ email: 'admin', password: 'admin123' })
     })
 
-    it('should be possible to inject a selector into the update route', () => {
-      cy.window().then(async () => {
-        await fetch(`${Cypress.config('baseUrl')}/rest/products/reviews`, {
+    it('should reject an injected selector in the update route', () => {
+      cy.window().then((window) => {
+        cy.request({
           method: 'PATCH',
-          headers: {
-            'Content-type': 'application/json',
-            Authorization: `Bearer ${localStorage.getItem('token')}`
-          },
-          body: JSON.stringify({
+          url: '/rest/products/reviews',
+          headers: { Authorization: `Bearer ${window.localStorage.getItem('token')}` },
+          body: {
             id: { $ne: -1 },
             message: 'NoSQL Injection!'
-          })
+          },
+          failOnStatusCode: false
+        }).then((response) => {
+          expect(response.status).to.equal(400)
         })
       })
-      cy.expectChallengeSolved({ challenge: 'NoSQL Manipulation' })
     })
   })
 
@@ -76,42 +76,23 @@ describe('/rest/products/reviews', () => {
       cy.login({ email: 'mc.safesearch', password: 'Mr. N00dles' })
     })
 
-    it('should be possible to edit any existing review', () => {
-      cy.visit('/')
-      cy.window().then(async () => {
-        const response = await fetch(
-          `${Cypress.config('baseUrl')}/rest/products/1/reviews`,
-          {
-            method: 'GET',
-            headers: {
-              'Content-type': 'text/plain'
-            }
-          }
-        )
-        if (response.status === 200) {
-          const responseJson = await response.json()
-          const reviewId = responseJson.data[0]._id
-          await editReview(reviewId)
-        }
+    it('should not edit another user’s review', () => {
+      cy.request('/rest/products/1/reviews').then((reviewsResponse) => {
+        const otherUsersReview = reviewsResponse.body.data.find((review: { author: string }) => review.author !== 'mc.safesearch@juice-sh.op')
+        expect(otherUsersReview).to.be.an('object')
 
-        async function editReview (reviewId: string) {
-          const response = await fetch(
-            `${Cypress.config('baseUrl')}/rest/products/reviews`,
-            {
-              method: 'PATCH',
-              headers: {
-                'Content-type': 'application/json',
-                Authorization: `Bearer ${localStorage.getItem('token')}`
-              },
-              body: JSON.stringify({ id: reviewId, message: 'injected' })
-            }
-          )
-          if (response.status === 200) {
-            console.log('Success')
-          }
-        }
+        cy.window().then((window) => {
+          cy.request({
+            method: 'PATCH',
+            url: '/rest/products/reviews',
+            headers: { Authorization: `Bearer ${window.localStorage.getItem('token')}` },
+            body: { id: otherUsersReview._id, message: 'injected' }
+          }).then((response) => {
+            expect(response.status).to.equal(200)
+            expect(response.body.modified).to.equal(0)
+          })
+        })
       })
-      cy.expectChallengeSolved({ challenge: 'Forged Review' })
     })
   })
 
