@@ -1264,23 +1264,44 @@
 		]
 	},
 	"restfulXssChallenge_1_correct.ts": {
-		"added": [
-			44,
-			45
-		],
+		"added": [],
 		"removed": []
 	},
 	"restfulXssChallenge_2.ts": {
 		"added": [],
-		"removed": []
+		"removed": [
+			8,
+			43,
+			44,
+			45,
+			46,
+			47,
+			48
+		]
 	},
 	"restfulXssChallenge_3.ts": {
 		"added": [],
-		"removed": []
+		"removed": [
+			8,
+			43,
+			44,
+			45,
+			46,
+			47,
+			48
+		]
 	},
 	"restfulXssChallenge_4.ts": {
 		"added": [],
-		"removed": []
+		"removed": [
+			8,
+			43,
+			44,
+			45,
+			46,
+			47,
+			48
+		]
 	},
 	"scoreBoardChallenge_1_correct.ts": {
 		"added": [],
