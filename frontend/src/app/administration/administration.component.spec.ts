@@ -102,8 +102,10 @@ describe('AdministrationComponent', () => {
     it('should find all feedbacks via FeedbackService', () => {
         component.findAllFeedbacks()
         expect(component.feedbackDataSource.data.length).toBe(2)
-        expect(component.feedbackDataSource.data[0].comment.toString()).toContain('Feedback1')
-        expect(component.feedbackDataSource.data[1].comment.toString()).toContain('Feedback2')
+        expect(typeof component.feedbackDataSource.data[0].comment).toBe('string')
+        expect(typeof component.feedbackDataSource.data[1].comment).toBe('string')
+        expect(component.feedbackDataSource.data[0].comment).toContain('Feedback1')
+        expect(component.feedbackDataSource.data[1].comment).toContain('Feedback2')
     })
 
     it('should give an error if FeedbackService fails to find all feedbacks', () => {
