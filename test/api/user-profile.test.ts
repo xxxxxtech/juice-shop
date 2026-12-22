@@ -14,10 +14,12 @@ import * as datacache from '../../data/datacache'
 
 let app: Express
 let authHeader: { Cookie: string }
+let sequelize: Awaited<ReturnType<typeof createTestApp>>['sequelize']
 
 before(async () => {
   const result = await createTestApp()
   app = result.app
+  sequelize = result.sequelize
   const { token } = await login(app, { email: 'jim@juice-sh.op', password: 'ncc-1701' })
   authHeader = { Cookie: `token=${token}` }
 }, { timeout: 60000 })
@@ -85,7 +87,7 @@ void describe('/profile', () => {
     assert.ok(res.text.includes('Error: Blocked illegal activity'))
   })
 
-  void it('GET user profile renders evaluated SSTI payload for username containing valid expression', async () => {
+  void it('GET user profile renders an SSTI-looking username literally', async () => {
     await request(app)
       .post('/profile')
       .set('Cookie', authHeader.Cookie)
@@ -99,27 +101,11 @@ void describe('/profile', () => {
 
     assert.equal(res.status, 200)
     assert.ok(res.headers['content-type']?.includes('text/html'))
-    assert.ok(res.text.includes('>49<'))
+    assert.ok(res.text.includes('#{7*7}'))
+    assert.ok(!res.text.includes('>49<'))
   })
 
-  void it('GET user profile falls back gracefully when SSTI payload throws', async () => {
-    await request(app)
-      .post('/profile')
-      .set('Cookie', authHeader.Cookie)
-      .type('form')
-      .send({ username: '#{not_a_defined_symbol}' })
-      .redirects(0)
-
-    const res = await request(app)
-      .get('/profile')
-      .set(authHeader)
-
-    assert.equal(res.status, 200)
-    assert.ok(res.headers['content-type']?.includes('text/html'))
-    assert.ok(res.text.includes('not_a_defined_symbol'))
-  })
-
-  void it('GET user profile still evaluates SSTI payload when #{} is NOT at the start of the username', async () => {
+  void it('GET user profile renders an SSTI-looking username literally when not at the start', async () => {
     await request(app)
       .post('/profile')
       .set('Cookie', authHeader.Cookie)
@@ -133,40 +119,39 @@ void describe('/profile', () => {
 
     assert.equal(res.status, 200)
     assert.ok(res.headers['content-type']?.includes('text/html'))
-    assert.ok(res.text.includes('A49'))
+    assert.ok(res.text.includes('A#{7*7}'))
+    assert.ok(!res.text.includes('A49'))
   })
 
-  void it('GET user profile does NOT evaluate SSTI payload in safe mode', async (t) => {
-    const originalGet = config.get.bind(config)
-    t.mock.method(config, 'get', (setting: string) => {
-      if (setting === 'challenges.safetyMode') {
-        return 'enabled'
-      }
-      return originalGet(setting)
+  void it('GET user profile renders a command execution payload literally', async () => {
+    const username = "#{global.process.mainModule.require('child_process').execSync('id')}"
+    await sequelize.query('UPDATE Users SET username = :username WHERE email = :email', {
+      replacements: { username, email: 'jim@juice-sh.op' }
     })
-    const challenge = datacache.challenges.usernameXssChallenge
-    const originalDisabledEnv = challenge.disabledEnv
-    challenge.disabledEnv = 'Docker'
 
-    try {
-      await request(app)
-        .post('/profile')
-        .set('Cookie', authHeader.Cookie)
-        .type('form')
-        .send({ username: 'A#{7*7}' })
-        .redirects(0)
+    const res = await request(app)
+      .get('/profile')
+      .set(authHeader)
 
-      const res = await request(app)
-        .get('/profile')
-        .set(authHeader)
+    assert.equal(res.status, 200)
+    assert.ok(res.headers['content-type']?.includes('text/html'))
+    assert.ok(res.text.includes(username))
+  })
 
-      assert.equal(res.status, 200)
-      assert.ok(res.headers['content-type']?.includes('text/html'))
-      assert.ok(!res.text.includes('A49'))
-      assert.ok(res.text.includes('A#{7*7}'))
-    } finally {
-      challenge.disabledEnv = originalDisabledEnv
-    }
+  void it('GET user profile escapes HTML in the username', async () => {
+    const username = '<script>alert(`xss`)</script>'
+    await sequelize.query('UPDATE Users SET username = :username WHERE email = :email', {
+      replacements: { username, email: 'jim@juice-sh.op' }
+    })
+
+    const res = await request(app)
+      .get('/profile')
+      .set(authHeader)
+
+    assert.equal(res.status, 200)
+    assert.ok(res.headers['content-type']?.includes('text/html'))
+    assert.ok(res.text.includes('&lt;script&gt;'))
+    assert.ok(!res.text.includes('<script>alert('))
   })
 
   void it('should be solved when origin header matches configured CSRF URL', async () => {
