@@ -18,7 +18,7 @@ describe('/api', () => {
             price: 47.11
           }
         }).then((response) => {
-          expect(response.status).to.equal(200)
+          expect(response.status).to.equal(201)
           expect(response.body.data.description).not.to.include('<iframe')
         })
       })
