@@ -282,4 +282,31 @@ void describe('order', () => {
 
     assert.match(err.message, /Insufficient wallet balance/)
   })
+
+  void it('should store the authenticated user id instead of the request body user id', async () => {
+    const basket = {
+      id: 1,
+      Products: [],
+      update: mock.fn(),
+      coupon: null
+    }
+    const authenticatedUserId = 42
+    let insertedOrder: any
+    mock.method(BasketModel, 'findOne', async () => basket)
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: authenticatedUserId, email: 'test@juice-sh.op' } }))
+    mock.method(db.ordersCollection, 'insert', async (order: any) => { insertedOrder = order })
+    mock.method(BasketItemModel, 'destroy', async () => {})
+    mock.method(WalletModel, 'increment', async () => {})
+    req.body.UserId = 7
+
+    const p = new Promise((resolve) => {
+      res.json = () => { resolve(undefined) }
+    })
+
+    placeOrder()(req, res, next)
+    await p
+
+    assert.equal(insertedOrder.UserId, authenticatedUserId)
+    assert.notEqual(insertedOrder.UserId, req.body.UserId)
+  })
 })

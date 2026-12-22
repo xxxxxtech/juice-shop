@@ -25,7 +25,6 @@ import { MatTooltipModule } from '@angular/material/tooltip'
 import { MatDialog, MatDialogModule } from '@angular/material/dialog'
 import { MatExpansionModule } from '@angular/material/expansion'
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http'
-import { BasketService } from '../Services/basket.service'
 import { Router } from '@angular/router'
 
 describe('AccountingComponent', () => {
@@ -34,7 +33,6 @@ describe('AccountingComponent', () => {
     let productService
     let orderHistoryService
     let dialog: any
-    let basketService: any
     let router: any
 
     beforeEach(async () => {
@@ -47,10 +45,11 @@ describe('AccountingComponent', () => {
         }
         productService.get.mockReturnValue(of({}))
         orderHistoryService = {
-            get: vi.fn().mockName("OrderHistoryService.get")
+            get: vi.fn().mockName("OrderHistoryService.get"),
+            getOrderConfirmation: vi.fn().mockName("OrderHistoryService.getOrderConfirmation")
         }
         orderHistoryService.get.mockReturnValue(of([]))
-        basketService = { hostServer: 'http://host.example' }
+        orderHistoryService.getOrderConfirmation.mockReturnValue(of(new Blob()))
         router = { navigate: vi.fn().mockName("Router.navigate").mockResolvedValue(true) }
 
         TestBed.configureTestingModule({
@@ -71,7 +70,6 @@ describe('AccountingComponent', () => {
                 { provide: ProductService, useValue: productService },
                 { provide: OrderHistoryService, useValue: orderHistoryService },
                 { provide: MatDialog, useValue: dialog },
-                { provide: BasketService, useValue: basketService },
                 { provide: Router, useValue: router },
                 provideHttpClient(withInterceptorsFromDi()),
                 provideHttpClientTesting()
@@ -157,11 +155,18 @@ describe('AccountingComponent', () => {
         expect(passed.deluxePrice).toBe(15)
     })
 
-    it('should open the order confirmation PDF in a new tab using the basket host server', () => {
+    it('should open the authenticated order confirmation PDF in a new tab', () => {
+        const blob = new Blob(['PDF'])
+        orderHistoryService.getOrderConfirmation.mockReturnValue(of(blob))
+        const createObjectURL = vi.fn().mockReturnValue('blob:confirmation')
+        vi.stubGlobal('URL', { createObjectURL })
         const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
-        component.openConfirmationPDF('abc123')
-        expect(openSpy).toHaveBeenCalledWith('http://host.example/ftp/order_abc123.pdf', '_blank')
+        component.openConfirmationPDF('abcd-0123456789abcdef')
+        expect(orderHistoryService.getOrderConfirmation).toHaveBeenCalledWith('abcd-0123456789abcdef')
+        expect(createObjectURL).toHaveBeenCalledWith(blob)
+        expect(openSpy).toHaveBeenCalledWith('blob:confirmation', '_blank')
         openSpy.mockRestore()
+        vi.unstubAllGlobals()
     })
 
     it('should navigate to /track-result with the order id as a query parameter when tracking an order', async () => {

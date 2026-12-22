@@ -35,6 +35,21 @@ describe('OrderHistoryService', () => {
         httpMock.verify()
     })
 
+    it('should get an order confirmation PDF from the api', () => {
+        const service = TestBed.inject(OrderHistoryService)
+        const httpMock = TestBed.inject(HttpTestingController)
+        const blob = new Blob(['PDF'])
+
+        let res
+        service.getOrderConfirmation('abcd/0123').subscribe((data) => (res = data))
+        const req = httpMock.expectOne('http://localhost:3000/rest/order-history/abcd%2F0123/confirmation')
+        req.flush(blob)
+        expect(req.request.method).toBe('GET')
+        expect(req.request.responseType).toBe('blob')
+        expect(res).toBe(blob)
+        httpMock.verify()
+    })
+
     it('should get payment cards directly from the api', () => {
         const service = TestBed.inject(OrderHistoryService)
         const httpMock = TestBed.inject(HttpTestingController)

@@ -18,7 +18,7 @@ import { OrderCompletionComponent } from './order-completion.component'
 import { TrackOrderService } from '../Services/track-order.service'
 import { ActivatedRoute, convertToParamMap } from '@angular/router'
 import { MatIconModule } from '@angular/material/icon'
-import { BasketService } from '../Services/basket.service'
+import { OrderHistoryService } from '../Services/order-history.service'
 import { MatTooltipModule } from '@angular/material/tooltip'
 import { AddressService } from '../Services/address.service'
 import { ConfigurationService } from '../Services/configuration.service'
@@ -35,8 +35,8 @@ describe('OrderCompletionComponent', () => {
     let component: OrderCompletionComponent
     let fixture: ComponentFixture<OrderCompletionComponent>
     let trackOrderService: any
+    let orderHistoryService: any
     let activatedRoute: any
-    let basketService: any
     let addressService: any
     let configurationService: any
 
@@ -49,6 +49,10 @@ describe('OrderCompletionComponent', () => {
             find: vi.fn().mockName("TrackOrderService.find")
         }
         trackOrderService.find.mockReturnValue(of({ data: [{ products: [] }] }))
+        orderHistoryService = {
+            getOrderConfirmation: vi.fn().mockName("OrderHistoryService.getOrderConfirmation")
+        }
+        orderHistoryService.getOrderConfirmation.mockReturnValue(of(new Blob()))
         activatedRoute = new MockActivatedRoute()
         addressService = {
             getById: vi.fn().mockName("AddressService.getById")
@@ -69,8 +73,8 @@ describe('OrderCompletionComponent', () => {
                 OrderCompletionComponent],
             providers: [
                 { provide: TrackOrderService, useValue: trackOrderService },
+                { provide: OrderHistoryService, useValue: orderHistoryService },
                 { provide: ActivatedRoute, useValue: activatedRoute },
-                { provide: BasketService, useValue: basketService },
                 { provide: ConfigurationService, useValue: configurationService },
                 { provide: AddressService, useValue: addressService },
                 provideHttpClient(withInterceptorsFromDi()),
@@ -89,6 +93,22 @@ describe('OrderCompletionComponent', () => {
 
     it('should create', () => {
         expect(component).toBeTruthy()
+    })
+
+    it('should open the authenticated order confirmation PDF in a new tab', () => {
+        const blob = new Blob(['PDF'])
+        orderHistoryService.getOrderConfirmation.mockReturnValue(of(blob))
+        const createObjectURL = vi.fn().mockReturnValue('blob:confirmation')
+        vi.stubGlobal('URL', { createObjectURL })
+        const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+
+        component.openConfirmationPDF()
+
+        expect(orderHistoryService.getOrderConfirmation).toHaveBeenCalledWith(component.orderId)
+        expect(createObjectURL).toHaveBeenCalledWith(blob)
+        expect(openSpy).toHaveBeenCalledWith('blob:confirmation', '_blank')
+        openSpy.mockRestore()
+        vi.unstubAllGlobals()
     })
 
     it('should hold order details returned by backend API', () => {

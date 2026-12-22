@@ -49,6 +49,71 @@ void describe('/rest/order-history', () => {
   })
 })
 
+void describe('/rest/order-history/:id/confirmation', () => {
+  let orderId: string
+  let customerToken: string
+  let otherUserToken: string
+
+  before(async () => {
+    const customer = await login(app, {
+      email: 'jim@' + config.get<string>('application.domain'),
+      password: 'ncc-1701'
+    })
+    const otherUser = await login(app, {
+      email: 'admin@' + config.get<string>('application.domain'),
+      password: 'admin123'
+    })
+    customerToken = customer.token
+    otherUserToken = otherUser.token
+
+    const checkout = await request(app)
+      .post('/rest/basket/2/checkout')
+      .set({ Authorization: `Bearer ${customerToken}` })
+
+    assert.equal(checkout.status, 200)
+    orderId = checkout.body.orderConfirmation
+  }, { timeout: 60000 })
+
+  void it('GET own confirmation PDF', async () => {
+    const res = await request(app)
+      .get(`/rest/order-history/${orderId}/confirmation`)
+      .set({ Authorization: `Bearer ${customerToken}` })
+
+    assert.equal(res.status, 200)
+    assert.ok(res.headers['content-type']?.includes('application/pdf'))
+  })
+
+  void it('GET another user’s confirmation PDF returns 404', async () => {
+    const res = await request(app)
+      .get(`/rest/order-history/${orderId}/confirmation`)
+      .set({ Authorization: `Bearer ${otherUserToken}` })
+
+    assert.equal(res.status, 404)
+  })
+
+  void it('GET a confirmation PDF without authentication returns 401', async () => {
+    const res = await request(app)
+      .get(`/rest/order-history/${orderId}/confirmation`)
+
+    assert.equal(res.status, 401)
+  })
+
+  void it('GET a confirmation PDF with an invalid id returns 404', async () => {
+    const res = await request(app)
+      .get('/rest/order-history/not-an-order/confirmation')
+      .set({ Authorization: `Bearer ${customerToken}` })
+
+    assert.equal(res.status, 404)
+  })
+
+  void it('GET /ftp does not list order confirmations', async () => {
+    const res = await request(app).get('/ftp')
+
+    assert.equal(res.status, 200)
+    assert.ok(!res.text.includes('order_'))
+  })
+})
+
 void describe('/rest/order-history/orders', () => {
   void it('GET all orders is forbidden for customers', async () => {
     const { token } = await login(app, {
