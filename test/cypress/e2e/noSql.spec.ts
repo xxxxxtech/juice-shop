@@ -78,7 +78,7 @@ describe('/rest/products/reviews', () => {
 
     it('should not edit another user’s review', () => {
       cy.request('/rest/products/1/reviews').then((reviewsResponse) => {
-        const otherUsersReview = reviewsResponse.body.data.find((review: { author: string }) => review.author !== 'mc.safesearch')
+        const otherUsersReview = reviewsResponse.body.data.find((review: { author: string }) => review.author !== 'mc.safesearch@juice-sh.op')
         expect(otherUsersReview).to.be.an('object')
 
         cy.window().then((window) => {
