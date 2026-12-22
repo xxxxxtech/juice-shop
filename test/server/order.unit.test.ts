@@ -238,8 +238,9 @@ void describe('order', () => {
       coupon: null
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
-    mock.method(db.ordersCollection, 'insert', async () => {})
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op', id: 42 } }))
+    let insertedOrder: any
+    mock.method(db.ordersCollection, 'insert', async (order: any) => { insertedOrder = order })
     mock.method(BasketItemModel, 'destroy', async () => {})
     mock.method(WalletModel, 'increment', async () => {})
 
@@ -250,7 +251,7 @@ void describe('order', () => {
     placeOrder()(req, res, next)
     await p
 
-    assert.ok(true)
+    assert.equal(insertedOrder.UserId, 42)
   })
 
   void it('should call next with error if wallet balance is insufficient', async () => {

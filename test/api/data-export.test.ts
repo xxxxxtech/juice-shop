@@ -10,7 +10,7 @@ import type { Express } from 'express'
 import config from 'config'
 import path from 'node:path'
 import { createTestApp } from './helpers/setup'
-import { login } from './helpers/auth'
+import { login, register } from './helpers/auth'
 import { MemoryModel } from '../../models/memory'
 import * as db from '../../data/mongodb'
 
@@ -84,6 +84,21 @@ void describe('/rest/user/data-export', () => {
     const parsedData = JSON.parse(res.body.userData)
     assert.equal(parsedData.username, 'bkimminich')
     assert.equal(parsedData.email, 'bjoern.kimminich@gmail.com')
+  })
+
+  void it('Export data does not include orders for an account with a colliding masked email', async () => {
+    const email = 'edmin@' + config.get<string>('application.domain')
+    const password = 'Edmin-data-export-2026'
+    await register(app, { email, password })
+    const { token } = await login(app, { email, password })
+
+    const res = await request(app)
+      .post('/rest/user/data-export')
+      .set({ Authorization: 'Bearer ' + token, 'content-type': 'application/json' })
+      .send({})
+
+    assert.equal(res.status, 200)
+    assert.equal(JSON.parse(res.body.userData).orders.length, 0)
   })
 
   void it('Export data when CAPTCHA requested need right answer', async () => {
