@@ -21,6 +21,10 @@ export class OrderHistoryService {
     return this.http.get(this.host).pipe(map((response: any) => response.data), catchError((err) => { throw err }))
   }
 
+  getOrderConfirmation (orderId: string) {
+    return this.http.get(`${this.host}/${encodeURIComponent(orderId)}/confirmation`, { responseType: 'blob' })
+  }
+
   getAll () {
     return this.http.get(this.host + '/orders').pipe(map((response: any) => response.data), catchError((err) => { throw err }))
   }
