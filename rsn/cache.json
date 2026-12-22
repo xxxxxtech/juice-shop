@@ -908,23 +908,23 @@
 	},
 	"passkeyCredentialOverwriteChallenge_1.ts": {
 		"added": [
-			45,
-			46
+			38
 		],
-		"removed": []
+		"removed": [
+			38
+		]
 	},
 	"passkeyCredentialOverwriteChallenge_2.ts": {
 		"added": [
-			45,
-			46
+			40,
+			41
 		],
-		"removed": []
+		"removed": [
+			40
+		]
 	},
 	"passkeyCredentialOverwriteChallenge_3_correct.ts": {
-		"added": [
-			45,
-			46
-		],
+		"added": [],
 		"removed": []
 	},
 	"passkeySignatureChallenge_1.ts": {

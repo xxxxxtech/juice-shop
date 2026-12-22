@@ -137,16 +137,13 @@ export async function registerVerify (req: Request, res: Response) {
   const publicKey = isoBase64URL.fromBuffer(credential.publicKey)
   const transports = (attestation.response?.transports ?? []).join(',')
 
-  const existing = await PasskeyModel.findOne({ where: { credentialID } }) // vuln-code-snippet neutral-line passkeyCredentialOverwriteChallenge
-  if (existing) { // vuln-code-snippet neutral-line passkeyCredentialOverwriteChallenge
-    existing.publicKey = publicKey // vuln-code-snippet vuln-line passkeyCredentialOverwriteChallenge
-    existing.counter = credential.counter // vuln-code-snippet neutral-line passkeyCredentialOverwriteChallenge
-    existing.transports = transports // vuln-code-snippet neutral-line passkeyCredentialOverwriteChallenge
-    existing.aaguid = aaguid // vuln-code-snippet neutral-line passkeyCredentialOverwriteChallenge
-    await existing.save() // vuln-code-snippet neutral-line passkeyCredentialOverwriteChallenge
-  } else {
-    await PasskeyModel.create({ UserId: user.id, credentialID, publicKey, counter: credential.counter, transports, aaguid })
+  const existing = await PasskeyModel.findOne({ where: { credentialID } })
+  if (existing) {
+    res.status(409).json({ error: 'credentialID already registered' })
+    return
   }
+
+  await PasskeyModel.create({ UserId: user.id, credentialID, publicKey, counter: credential.counter, transports, aaguid })
 
   res.json({ verified: true })
 }
