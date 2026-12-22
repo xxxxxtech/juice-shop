@@ -928,22 +928,40 @@
 		"removed": []
 	},
 	"passkeySignatureChallenge_1.ts": {
-		"added": [],
-		"removed": []
-	},
-	"passkeySignatureChallenge_2.ts": {
-		"added": [],
-		"removed": []
-	},
-	"passkeySignatureChallenge_3_correct.ts": {
-		"added": [],
-		"removed": [
+		"added": [
 			34,
 			35,
 			36,
 			37,
 			38
+		],
+		"removed": [
+			41,
+			42,
+			43,
+			44,
+			48,
+			49
 		]
+	},
+	"passkeySignatureChallenge_2.ts": {
+		"added": [
+			34,
+			35,
+			36,
+			37,
+			38
+		],
+		"removed": [
+			41,
+			42,
+			43,
+			44
+		]
+	},
+	"passkeySignatureChallenge_3_correct.ts": {
+		"added": [],
+		"removed": []
 	},
 	"redirectChallenge_1.ts": {
 		"added": [],
