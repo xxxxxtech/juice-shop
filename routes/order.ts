@@ -32,7 +32,13 @@ interface Product {
 export function placeOrder () {
   return (req: Request, res: Response, next: NextFunction) => {
     const id = req.params.id
-    BasketModel.findOne({ where: { id }, include: [{ model: ProductModel, paranoid: false, as: 'Products' }] })
+    const userId = security.authenticatedUsers.from(req)?.data?.id
+    if (userId === undefined || userId === null) {
+      res.status(404).json({ status: 'error', message: `Basket with id=${id} does not exist.` })
+      return
+    }
+
+    BasketModel.findOne({ where: { id, UserId: userId }, include: [{ model: ProductModel, paranoid: false, as: 'Products' }] })
       .then(async (basket: BasketModel | null) => {
         if (basket != null) {
           const customer = security.authenticatedUsers.from(req)
@@ -179,7 +185,7 @@ export function placeOrder () {
             next(error)
           })
         } else {
-          next(new Error(`Basket with id=${id} does not exist.`))
+          res.status(404).json({ status: 'error', message: `Basket with id=${id} does not exist.` })
         }
       }).catch((error: unknown) => {
         next(error)
