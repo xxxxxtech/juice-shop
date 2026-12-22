@@ -12,7 +12,10 @@ import { login } from './helpers/auth'
 
 let app: Express
 let authHeader: { Authorization: string, 'content-type': string }
+let otherAuthHeader: { Authorization: string, 'content-type': string }
 let addressId: string
+let userId: number
+let otherUserId: number
 
 before(
   async () => {
@@ -23,8 +26,19 @@ before(
       email: 'jim@juice-sh.op',
       password: 'ncc-1701'
     })
+    userId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).data.id
     authHeader = {
       Authorization: 'Bearer ' + token,
+      'content-type': 'application/json'
+    }
+
+    const { token: otherToken } = await login(app, {
+      email: 'bender@juice-sh.op',
+      password: 'OhG0dPlease1nsertLiquor!'
+    })
+    otherUserId = JSON.parse(Buffer.from(otherToken.split('.')[1], 'base64url').toString()).data.id
+    otherAuthHeader = {
+      Authorization: 'Bearer ' + otherToken,
       'content-type': 'application/json'
     }
   },
@@ -152,6 +166,57 @@ void describe('/api/Addresss/:id', () => {
       .send({ fullName: 'Jimy' })
     assert.equal(res.status, 200)
     assert.equal(res.body.data.fullName, 'Jimy')
+  })
+
+  void it('PUT update address by id is forbidden to another user', async () => {
+    const res = await request(app)
+      .put('/api/Addresss/' + addressId)
+      .set(otherAuthHeader)
+      .send({ fullName: 'Bender' })
+    assert.equal(res.status, 403)
+
+    const jimAddress = await request(app)
+      .get('/api/Addresss/' + addressId)
+      .set(authHeader)
+    assert.equal(jimAddress.status, 200)
+    assert.equal(jimAddress.body.data.fullName, 'Jimy')
+  })
+
+  void it('PUT update address does not change ownership from the request body', async () => {
+    const res = await request(app)
+      .put('/api/Addresss/' + addressId)
+      .set(authHeader)
+      .send({ UserId: otherUserId, fullName: 'Jim owner' })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.data.fullName, 'Jim owner')
+    assert.equal(res.body.data.UserId, userId)
+
+    const jimAddress = await request(app)
+      .get('/api/Addresss/' + addressId)
+      .set(authHeader)
+    assert.equal(jimAddress.status, 200)
+
+    const otherAddress = await request(app)
+      .get('/api/Addresss/' + addressId)
+      .set(otherAuthHeader)
+    assert.equal(otherAddress.status, 400)
+  })
+
+  void it('PUT update address with no updatable fields returns the owned address', async () => {
+    const res = await request(app)
+      .put('/api/Addresss/' + addressId)
+      .set(authHeader)
+      .send({ quantity: 2 })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.data.fullName, 'Jim owner')
+  })
+
+  void it('PUT update address with no updatable fields is forbidden to another user', async () => {
+    const res = await request(app)
+      .put('/api/Addresss/' + addressId)
+      .set(otherAuthHeader)
+      .send({ quantity: 2 })
+    assert.equal(res.status, 403)
   })
 
   void it('PUT update address by id with invalid mobile number is forbidden', async () => {
