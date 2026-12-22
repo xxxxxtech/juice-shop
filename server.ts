@@ -430,7 +430,12 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
   app.use('/rest/user/authentication-details', security.isAuthorized())
   app.use('/rest/basket/:id', security.isAuthorized())
   app.use('/rest/basket/:id/order', security.isAuthorized())
-  /* Challenge evaluation before finale takes over */ // vuln-code-snippet hide-start
+  /* BasketItems: Only items in the caller's own basket can be listed, read, updated or deleted */ // vuln-code-snippet hide-start
+  app.get('/api/BasketItems', utils.asyncHandler(basketItems.getBasketItems()))
+  app.use('/api/BasketItems/:id', utils.asyncHandler(basketItems.ensureBasketItemOwnership()))
+  /* Feedbacks: Only admins are allowed to delete feedback */
+  app.delete('/api/Feedbacks/:id', security.isAdmin())
+  /* Challenge evaluation before finale takes over */
   app.post('/api/Feedbacks', verify.forgedFeedbackChallenge())
   /* Captcha verification before finale takes over */
   app.post('/api/Feedbacks', utils.asyncHandler(verifyCaptcha()))

@@ -9,6 +9,7 @@ import request from 'supertest'
 import type { Express } from 'express'
 import { createTestApp } from './helpers/setup'
 import { login } from './helpers/auth'
+import { BasketItemModel } from '../../models/basketitem'
 import { QuantityModel } from '../../models/quantity'
 
 let app: Express
@@ -19,14 +20,21 @@ before(
     const result = await createTestApp()
     app = result.app
 
-    const { token } = await login(app, {
+    const jim = await login(app, {
       email: 'jim@juice-sh.op',
       password: 'ncc-1701'
     })
+    assert.equal(jim.bid, 2)
     authHeader = {
-      Authorization: 'Bearer ' + token,
+      Authorization: 'Bearer ' + jim.token,
       'content-type': 'application/json'
     }
+
+    const admin = await login(app, {
+      email: 'admin@juice-sh.op',
+      password: 'admin123'
+    })
+    assert.equal(admin.bid, 1)
   },
   { timeout: 60000 }
 )
@@ -47,6 +55,8 @@ void describe('/api/BasketItems', () => {
   void it('GET all basket items', async () => {
     const res = await request(app).get('/api/BasketItems').set(authHeader)
     assert.equal(res.status, 200)
+    assert.ok(res.body.data.length > 0)
+    assert.ok(res.body.data.every((item: BasketItemModel) => item.BasketId === 2))
   })
 
   void it('POST new basket item', async () => {
@@ -55,6 +65,26 @@ void describe('/api/BasketItems', () => {
       .set(authHeader)
       .send({ BasketId: 2, ProductId: 2, quantity: 1 })
     assert.equal(res.status, 200)
+  })
+
+  void it('POST duplicate BasketId keys with a foreign basket is forbidden', async () => {
+    const res = await request(app)
+      .post('/api/BasketItems')
+      .set('content-type', 'application/json')
+      .set(authHeader)
+      .send('{"ProductId":1,"BasketId":"2","quantity":1,"BasketId":"1"}')
+    assert.equal(res.status, 401)
+    assert.equal(res.text, "{'error' : 'Invalid BasketId'}")
+  })
+
+  void it('POST duplicate ProductId keys is forbidden', async () => {
+    const res = await request(app)
+      .post('/api/BasketItems')
+      .set('content-type', 'application/json')
+      .set(authHeader)
+      .send('{"ProductId":1,"ProductId":2,"BasketId":"2","quantity":1}')
+    assert.equal(res.status, 400)
+    assert.deepEqual(res.body, { error: 'Duplicate keys are not allowed' })
   })
 
   void it('POST new basket item with more than available quantity is forbidden', async () => {
@@ -155,20 +185,13 @@ void describe('/api/BasketItems/:id', () => {
     assert.deepEqual(res.body.errors, [{ field: 'BasketId', message: '`BasketId` cannot be updated due `noUpdate` constraint' }])
   })
 
-  void it('PUT update basket ID of basket item without basket ID', async () => {
+  void it('POST without BasketId uses the authenticated users basket', async () => {
     const createRes = await request(app)
       .post('/api/BasketItems')
       .set(authHeader)
-      .send({ ProductId: 8, quantity: 8 })
+      .send({ ProductId: 14, quantity: 1 })
     assert.equal(createRes.status, 200)
-    assert.equal(createRes.body.data.BasketId, undefined)
-
-    const res = await request(app)
-      .put('/api/BasketItems/' + createRes.body.data.id)
-      .set(authHeader)
-      .send({ BasketId: 3 })
-    assert.equal(res.status, 200)
-    assert.equal(res.body.data.BasketId, 3)
+    assert.equal(createRes.body.data.BasketId, 2)
   })
 
   void it('PUT update product ID of basket item is forbidden', async () => {
@@ -227,6 +250,34 @@ void describe('/api/BasketItems/:id', () => {
       .delete('/api/BasketItems/' + createRes.body.data.id)
       .set(authHeader)
     assert.equal(res.status, 200)
+  })
+
+  void it('GET, PUT, and DELETE basket items in another users basket are forbidden', async () => {
+    const item = await BasketItemModel.findOne({ where: { BasketId: 1 } })
+    assert.ok(item)
+    const itemId = item.id
+
+    const getRes = await request(app)
+      .get('/api/BasketItems/' + itemId)
+      .set(authHeader)
+    assert.equal(getRes.status, 403)
+    assert.deepEqual(getRes.body, { error: 'Access denied' })
+
+    const putRes = await request(app)
+      .put('/api/BasketItems/' + itemId)
+      .set(authHeader)
+      .send({ quantity: 1 })
+    assert.equal(putRes.status, 403)
+
+    const deleteRes = await request(app)
+      .delete('/api/BasketItems/' + itemId)
+      .set(authHeader)
+    assert.equal(deleteRes.status, 403)
+
+    const unchangedItem = await BasketItemModel.findByPk(itemId)
+    assert.ok(unchangedItem)
+    assert.equal(unchangedItem.BasketId, item.BasketId)
+    assert.equal(unchangedItem.quantity, item.quantity)
   })
 
   void it('PUT update non-existent basket item', async () => {

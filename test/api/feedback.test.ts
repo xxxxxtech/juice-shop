@@ -16,10 +16,18 @@ import * as utils from '../../lib/utils'
 let app: Express
 const authHeader = { Authorization: 'Bearer ' + security.authorize(), 'content-type': 'application/json' }
 const jsonHeader = { 'content-type': 'application/json' }
+let adminAuthHeader: { Authorization: string, 'content-type': string }
+let jimAuthHeader: { Authorization: string, 'content-type': string }
 
 before(async () => {
   const result = await createTestApp()
   app = result.app
+
+  const admin = await login(app, { email: 'admin@juice-sh.op', password: 'admin123' })
+  adminAuthHeader = { Authorization: 'Bearer ' + admin.token, 'content-type': 'application/json' }
+
+  const jim = await login(app, { email: 'jim@juice-sh.op', password: 'ncc-1701' })
+  jimAuthHeader = { Authorization: 'Bearer ' + jim.token, 'content-type': 'application/json' }
 }, { timeout: 60000 })
 
 void describe('/api/Feedbacks', () => {
@@ -278,6 +286,13 @@ void describe('/api/Feedbacks/:id', () => {
     assert.equal(res.status, 401)
   })
 
+  void it('DELETE existing feedback is forbidden for non-admin users', async () => {
+    const res = await request(app)
+      .delete('/api/Feedbacks/1')
+      .set(jimAuthHeader)
+    assert.equal(res.status, 403)
+  })
+
   void it('DELETE existing feedback', async () => {
     const captchaRes = await request(app)
       .get('/rest/captcha')
@@ -298,7 +313,7 @@ void describe('/api/Feedbacks/:id', () => {
 
     const res = await request(app)
       .delete('/api/Feedbacks/' + createRes.body.data.id)
-      .set(authHeader)
+      .set(adminAuthHeader)
     assert.equal(res.status, 200)
   })
 })
