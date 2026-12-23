@@ -109,7 +109,7 @@ void describe('/rest/order-history/:id/confirmation', () => {
   void it('GET /ftp does not list order confirmations', async () => {
     const res = await request(app).get('/ftp')
 
-    assert.equal(res.status, 200)
+    assert.equal(res.status, 404)
     assert.ok(!res.text.includes('order_'))
   })
 })

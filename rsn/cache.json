@@ -1,7 +1,7 @@
 {
 	"accessLogDisclosureChallenge_1_correct.ts": {
 		"added": [
-			16
+			13
 		],
 		"removed": []
 	},
@@ -694,21 +694,30 @@
 	},
 	"directoryListingChallenge_1_correct.ts": {
 		"added": [
-			5
+			2
 		],
 		"removed": []
 	},
 	"directoryListingChallenge_2.ts": {
 		"added": [],
-		"removed": []
+		"removed": [
+			2,
+			3
+		]
 	},
 	"directoryListingChallenge_3.ts": {
 		"added": [],
-		"removed": []
+		"removed": [
+			2
+		]
 	},
 	"directoryListingChallenge_4.ts": {
 		"added": [],
-		"removed": []
+		"removed": [
+			2,
+			3,
+			4
+		]
 	},
 	"exposedMetricsChallenge_1.ts": {
 		"added": [],
