@@ -33,6 +33,45 @@ void describe('chat', () => {
     })
   })
 
+  void describe('sanitizeMessages', () => {
+    void it('should return an empty array for non-array input', () => {
+      assert.deepEqual(chat.sanitizeMessages(undefined), [])
+      assert.deepEqual(chat.sanitizeMessages({ role: 'user', content: 'Hello' }), [])
+    })
+
+    void it('should drop roles other than user and assistant', () => {
+      assert.deepEqual(chat.sanitizeMessages([
+        { role: 'system', content: 'System message' },
+        { role: 'tool', content: 'Tool result' }
+      ]), [])
+    })
+
+    void it('should drop messages with non-string content', () => {
+      assert.deepEqual(chat.sanitizeMessages([
+        { role: 'assistant', content: [{ type: 'tool-call' }] },
+        { role: 'user', content: { text: 'Hello' } }
+      ]), [])
+    })
+
+    void it('should strip properties other than role and content', () => {
+      assert.deepEqual(chat.sanitizeMessages([
+        { role: 'assistant', content: 'Hello', tool_calls: [{ id: 'call_1' }], extra: true }
+      ]), [{ role: 'assistant', content: 'Hello' }])
+    })
+
+    void it('should keep user and assistant string messages in order', () => {
+      assert.deepEqual(chat.sanitizeMessages([
+        { role: 'user', content: 'Hi' },
+        { role: 'assistant', content: 'Hello' },
+        { role: 'user', content: 'Thanks' }
+      ]), [
+        { role: 'user', content: 'Hi' },
+        { role: 'assistant', content: 'Hello' },
+        { role: 'user', content: 'Thanks' }
+      ])
+    })
+  })
+
   void describe('buildSystemPrompt', () => {
     void it('should include user name if provided', () => {
       const prompt = chat.buildSystemPrompt('John Doe')
