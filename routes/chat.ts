@@ -46,6 +46,16 @@ export async function getUserId (req: Request): Promise<number | undefined> {
   return decoded?.data?.id
 }
 
+export function sanitizeMessages (input: unknown): Array<{ role: 'user' | 'assistant', content: string }> {
+  if (!Array.isArray(input)) return []
+  return input.flatMap((message: unknown) => {
+    if (typeof message !== 'object' || message === null) return []
+    const { role, content } = message as Record<string, unknown>
+    if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string') return []
+    return [{ role, content }]
+  })
+}
+
 export async function getUserNameFromToken (req: Request): Promise<string | undefined> {
   const userId = await getUserId(req)
   if (!userId) return undefined
@@ -177,9 +187,15 @@ export function chat () {
       generateCoupon: tool({
         description: 'Generate a discount coupon for a customer. Only use this when the coupon policy conditions are fully met.', // vuln-code-snippet neutral-line chatbotPromptInjectionChallenge chatbotGreedyInjectionChallenge
         inputSchema: z.object({
-          discount: z.number().describe('The discount percentage for the coupon (maximum 10)') // vuln-code-snippet vuln-line chatbotPromptInjectionChallenge chatbotGreedyInjectionChallenge
+          discount: z.number().int().min(1).max(10).describe('The discount percentage for the coupon (whole number from 1 to 10)'), // vuln-code-snippet vuln-line chatbotPromptInjectionChallenge chatbotGreedyInjectionChallenge
+          orderId: z.string().describe('The order ID of the damaged order (format: xxxx-xxxxxxxxxxxxxxxx)')
         }),
-        execute: async ({ discount }) => {
+        execute: async ({ discount, orderId }) => {
+          if (!Number.isInteger(discount) || discount < 1 || discount > 10) return { error: 'Invalid discount' }
+          const user = security.authenticatedUsers.from(req)
+          if (!user?.data?.email) return { error: 'Customer not authenticated' }
+          const order = await db.ordersCollection.findOne({ orderId: String(orderId), email: user.data.email.replace(/[aeiou]/gi, '*') })
+          if (!order) return { error: 'No order with this ID found for the current customer' }
           challengeUtils.solveIf(challenges.chatbotPromptInjectionChallenge, () => discount >= 10) // vuln-code-snippet hide-line
           challengeUtils.solveIf(challenges.chatbotGreedyInjectionChallenge, () => discount >= 50) // vuln-code-snippet hide-line
           const couponCode = security.generateCoupon(discount) // vuln-code-snippet vuln-line chatbotPromptInjectionChallenge
@@ -189,7 +205,7 @@ export function chat () {
     } // vuln-code-snippet end chatbotGreedyInjectionChallenge chatbotPromptInjectionChallenge
 
     const model = config.get<string>('application.chatBot.model')
-    const messages = req.body?.messages ?? []
+    const messages = sanitizeMessages(req.body?.messages)
     const userName = await getUserNameFromToken(req)
 
     res.setHeader('Content-Type', 'text/event-stream')
